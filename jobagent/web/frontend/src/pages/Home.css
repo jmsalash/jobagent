@@ -1,0 +1,24 @@
+.home-summary { padding: var(--s5) var(--s3) var(--s4); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.checklist li { display: grid; grid-template-columns: 28px 1fr auto; gap: var(--s4); align-items: center; padding: var(--s4) var(--s5); }
+.checklist li + li { border-top: 1px solid var(--line); }
+.checklist strong { font-weight: 500; }
+.checklist li.done strong { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+.check-dot {
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  border: 1.5px solid var(--accent); color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.checklist li.done .check-dot { background: var(--ok); border-color: var(--ok); }
+.checklist li.done .check-dot::after {
+  content: ""; width: 9px; height: 5px; border-left: 2px solid var(--on-accent); border-bottom: 2px solid var(--on-accent);
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+@media (max-width: 600px) {
+  .checklist li { grid-template-columns: 28px 1fr; padding: var(--s4); }
+  .checklist li > a { grid-column: 2; justify-self: start; }
+}
+
+.patterns li { padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.patterns li:first-child { border-top: none; padding-top: 0; }
+.pattern-count { color: var(--warn); font-weight: 600; min-width: 2ch; }

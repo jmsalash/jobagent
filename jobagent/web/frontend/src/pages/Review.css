@@ -1,0 +1,13 @@
+.review-detail { display: grid; gap: var(--s5); padding-top: var(--s3); }
+.review-cols { display: grid; gap: var(--s5) var(--s6); grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
+@media (max-width: 900px) { .review-cols { grid-template-columns: minmax(0, 1fr); } }
+.review-actions {
+  display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center;
+  padding-top: var(--s4); border-top: 1px solid var(--line);
+}
+.decide h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.decide-item { gap: var(--s2); padding: var(--s3); border: 1px solid var(--line); border-radius: 8px; }
+.decide-item p { margin: 0; }
+.decide-item textarea { width: 100%; }
+.decide-suggestion { align-items: flex-start; }
+.decide-suggestion input { margin-top: 3px; }

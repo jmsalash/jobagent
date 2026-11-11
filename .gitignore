@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.egg-info/
+data/
+output/
+jobagent.db
+node_modules/
+.env
+
+# editor swap files (a .env.swp would leak credentials)
+*.swp
+*.swo
+*~
+
+.DS_Store

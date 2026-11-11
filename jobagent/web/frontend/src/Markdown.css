@@ -1,0 +1,12 @@
+.md { font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md h2, .md h3, .md h4, .md h5, .md h6, .md h7 { font-family: var(--display); font-weight: 600; margin: var(--s5) 0 var(--s2); }
+.md h2 { font-size: 22px; }
+.md h3 { font-size: 18px; }
+.md h4 { font-size: 16px; }
+.md h5, .md h6 { font-size: 15px; color: var(--muted); }
+.md p { margin: 0 0 var(--s3); }
+.md ul, .md ol { margin: 0 0 var(--s3); padding-left: 20px; }
+.md li + li { margin-top: 3px; }
+.md code { font-size: 13px; background: var(--raised); padding: 1px 5px; border-radius: 4px; }
+.md hr { border: none; border-top: 1px solid var(--line); margin: var(--s5) 0; }

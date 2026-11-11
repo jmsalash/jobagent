@@ -1,0 +1,17 @@
+.diff { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s2) var(--s3); background: var(--bg); font-size: 13.5px; display: grid; gap: 4px; }
+.diff .add { color: var(--ok); padding-left: var(--s3); border-left: 2px solid var(--ok); }
+.diff .del { color: var(--bad); padding-left: var(--s3); border-left: 2px solid var(--bad); text-decoration: line-through; text-decoration-color: rgba(217, 115, 107, 0.5); }
+
+.evidence-list li {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4);
+  padding: var(--s3) 0; border-top: 1px solid var(--line);
+}
+.evidence-list li:last-child { border-bottom: 1px solid var(--line); }
+@media (max-width: 640px) { .evidence-list li { flex-direction: column; gap: var(--s2); } }
+
+.bank { padding-top: var(--s2); }
+.bank-list li { padding: var(--s2) 0; border-top: 1px solid var(--line); font-size: 14px; }
+.bank-list li:first-child { border-top: none; }
+.bank-role { padding: var(--s2) 0; border-top: 1px solid var(--line); }
+.bank-role > summary { color: var(--text); }
+.bank-role[open] > div { padding: var(--s2) 0 var(--s2) var(--s4); }

@@ -1,0 +1,5 @@
+.level-picker { display: inline-grid; gap: 2px; max-width: 46ch; }
+.level-row { display: inline-flex; align-items: center; gap: var(--s2); }
+.level-row select { padding: 5px 8px; }
+.level-about { line-height: 1.4; }
+.level-picker.compact .level-about { font-size: 12.5px; }
