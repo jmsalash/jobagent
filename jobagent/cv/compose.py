@@ -73,26 +73,34 @@ class Template:
     doc_head: str          # everything up to and including <w:body>
     doc_tail: str          # </w:body> and after
     sect_pr: str           # final section properties, kept as is
-    header: list[str]      # name, headline, location, contact paragraphs
-    headline_index: int    # which of `header` is the headline
+    header: list[str]      # the paragraphs above the first section
+    headline_index: int | None  # which of `header` is the headline; None: there is none
     sec: str
     profile: str
     skill: str
     bullet: str
-    scope: str | None
-    summary: list[str]     # the master's own summary paragraphs (text), the fallback
+    scope: str
+    summary: list[str]
     skills: list[tuple[str, str]]
     languages_xml: str | None
     live_projects_xml: str | None
     roles: list[RoleSlot]
     education_xml: list[str]
+    # Everything above the first section, verbatim (tables and shapes included).
+    header_raw: str = ""
+    # The sections in the file's own order: (kind, heading paragraph, verbatim body).
+    # kind is summary, skills, experience, or fixed (copied as it is: education and any
+    # section jobagent does not write, such as certifications).
+    plan: list[tuple[str, str, str]] = field(default_factory=list)
+    # What is typed before each bullet's text: "•  ", or "" when Word numbers the list.
+    bullet_marker: str = "•  "
 
     @property
     def headline(self) -> str:
-        return _plain(self.header[self.headline_index])
+        return _plain(self.header[self.headline_index]) if self.headline_index is not None else ""
 
 
-_BASE_INDEX = {"skill": 7, "scope": 11}
+_BASE_INDEX = {"profile": 5, "skill": 7, "scope": 11, "bullet": 12}
 
 
 def _base_paragraph(kind: str) -> str:
@@ -103,79 +111,295 @@ def _base_paragraph(kind: str) -> str:
     return _P.findall(body)[_BASE_INDEX[kind]]
 
 
+# The headings a CV's sections go by, in English and Spanish. A heading is a paragraph
+# whose whole text is one of these (any case, a trailing colon allowed).
+HEADINGS = {
+    "summary": ("professional summary", "summary", "profile", "professional profile",
+                "personal profile", "about me", "about", "career summary", "executive summary",
+                "overview", "personal statement", "objective", "career objective", "resumen",
+                "resumen profesional", "perfil", "perfil profesional", "sobre mi", "sobre mí"),
+    "skills": ("core skills", "skills", "key skills", "technical skills", "skills and tools",
+               "competencies", "core competencies", "key competencies", "expertise",
+               "areas of expertise", "technologies", "tech stack", "habilidades", "competencias",
+               "conocimientos", "aptitudes", "skills and competencies"),
+    "experience": ("professional experience", "experience", "work experience", "employment",
+                   "employment history", "work history", "career history", "relevant experience",
+                   "experiencia", "experiencia profesional", "experiencia laboral"),
+    "education": ("education", "education and training", "academic background", "qualifications",
+                  "education and qualifications", "academic qualifications", "formación",
+                  "formacion", "formación académica", "educación", "estudios"),
+}
+_HEADING_KIND = {name: kind for kind, names in HEADINGS.items() for name in names}
+
+_MONTH = (r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|ene|abr|ago|dic)[a-zé]*\.?")
+_DATE = rf"(?:{_MONTH}\s+(?:19|20)\d\d|\d{{1,2}}/(?:19|20)\d\d|(?:19|20)\d\d)"
+_NOW = r"(?:present|current|now|today|ongoing|date|actualidad|presente|actual|hoy)"
+DATE_RANGE = re.compile(rf"{_DATE}\s*(?:[-–—~]|to|until|a|hasta)\s*(?:{_DATE}|{_NOW})\b", re.I)
+_GLYPH = re.compile(r"^\s*([•·▪▫●○◦‣⁃∙■□➢►▶✓✔\-–—*])[\s ]+")
+_TAG = re.compile(r"<(/?)w:(p|tbl)(?=[\s>/])[^>]*?(/?)>")
+
+
+def _top_blocks(body: str) -> list[tuple[int, int, str]]:
+    """The body's top-level paragraphs and tables as (start, end, kind), counting nesting,
+    so a paragraph inside a table or a text box is never taken for one of its own."""
+    blocks, depth, start, kind = [], 0, 0, ""
+    for m in _TAG.finditer(body):
+        closing, name, selfclose = m.group(1), m.group(2), m.group(3)
+        if closing:
+            depth -= 1
+            if depth == 0:
+                blocks.append((start, m.end(), kind))
+        elif selfclose:
+            if depth == 0:
+                blocks.append((m.start(), m.end(), name))
+        else:
+            if depth == 0:
+                start, kind = m.start(), name
+            depth += 1
+    return blocks
+
+
+def _tab_text(p: str) -> str:
+    return _plain(p.replace("<w:tab/>", "<w:t>\t</w:t>"))
+
+
+def _heading_kind(p: str) -> str | None:
+    text = re.sub(r"\s+", " ", _plain(p)).strip().rstrip(":").strip().lower().replace("&", "and")
+    return _HEADING_KIND.get(text)
+
+
+def _signature(p: str) -> str:
+    style = re.search(r'<w:pStyle w:val="([^"]*)"', p)
+    rpr = re.search(r"<w:r\b[^>]*>\s*(<w:rPr>.*?</w:rPr>)?", p, re.S)
+    return (style.group(1) if style else "") + "|" + ((rpr.group(1) or "") if rpr else "")
+
+
+def _is_list(p: str) -> bool:
+    ppr = re.search(r"<w:pPr>.*?</w:pPr>", p, re.S)
+    return bool(ppr and ("<w:numPr>" in ppr.group(0) or re.search(r'w:pStyle w:val="[^"]*List', ppr.group(0))))
+
+
+def _bullet_text(p: str) -> tuple[bool, str, str]:
+    """(is a bullet, the marker typed before it, its text)."""
+    t = _texts(p)
+    if t and t[0].startswith("•") and len(t) >= 2:   # jobagent's own: "•  " in a run of its own
+        return True, "•  ", "".join(t[1:]).strip()
+    text = _plain(p)
+    m = _GLYPH.match(text)
+    if m:
+        return True, text[:m.end()].lstrip(), text[m.end():].strip()
+    if _is_list(p) and text.strip():
+        return True, "", text.strip()
+    return False, "", text
+
+
+def _fill(p: str, *texts: str) -> str:
+    """`p` with its text replaced by `texts`, one run each. When `p` has a different number
+    of runs (Word splits runs wherever it likes), it is rebuilt: its paragraph properties,
+    and each new run in the formatting of the run at that place (the last one after that)."""
+    if len(_T.findall(p)) == len(texts):
+        return _clone(p, *texts)
+    head = re.match(r"<w:p\b[^>]*?/?>", p).group(0).replace("/>", ">")
+    ppr = re.search(r"<w:pPr>.*?</w:pPr>", p, re.S)
+    rprs = []
+    for run in re.findall(r"<w:r\b[^>]*>(.*?)</w:r>", p, re.S):
+        if "<w:t" in run:
+            m = re.search(r"<w:rPr>.*?</w:rPr>", run, re.S)
+            rprs.append(m.group(0) if m else "")
+    rprs = rprs or [""]
+    runs = "".join(f'<w:r>{rprs[min(i, len(rprs) - 1)]}<w:t xml:space="preserve">{xml_escape(t)}</w:t></w:r>'
+                   for i, t in enumerate(texts))
+    return head + (ppr.group(0) if ppr else "") + runs + "</w:p>"
+
+
+def _role_label(block: list[str], dates: str) -> tuple[str, str]:
+    """Title and employer from a role's header paragraphs, for prompts and labels only:
+    the header itself is always copied as it is."""
+    first = block[-1] if len(block) == 1 else None
+    if first is not None and "<w:tab/>" in first and len(_texts(first)) >= 3:
+        t = _texts(first)   # jobagent's own: title, "  ·  employer", tab, dates
+        return t[0].strip(), t[1].strip().lstrip("·").strip()
+    text = " | ".join(_tab_text(b) for b in block if _plain(b).strip())
+    text = text.replace(dates, " ")
+    parts = [s.strip(" ,|·") for s in re.split(r"\t|\||·| [-–—] | at ", text)]
+    parts = [s for s in parts if s]
+    return (parts[0] if parts else ""), " · ".join(parts[1:])
+
+
+def _short(p: str, words: int = 10) -> bool:
+    text = _plain(p).strip()
+    return len(text.split()) <= words and not text.endswith(".")
+
+
+def _parse_roles(paras: list[str], name: str):
+    roles: list[RoleSlot] = []
+    bullet_xml = scope_xml = None
+    marker = "•  "
+    pending: list[str] = []
+    open_header = False
+    for p in paras:
+        text = _plain(p).strip()
+        is_bullet, mark, btext = _bullet_text(p)
+        if is_bullet and roles:
+            role = roles[-1]
+            real = [x for x in pending if _plain(x).strip()]
+            if real and not role.bullets and role.scope is None:
+                role.scope = " ".join(_plain(x).strip() for x in real)
+                scope_xml = scope_xml or real[0]
+            pending, open_header = [], False
+            if bullet_xml is None:
+                bullet_xml, marker = p, mark
+            role.bullets.append(btext)
+            continue
+        m = DATE_RANGE.search(_tab_text(p)) if text else None
+        if m:
+            # The role's header: this line, and the short lines just above it (a title
+            # line above an "employer, dates" line), with any spacing paragraphs.
+            take, lines = [], 0
+            for x in reversed(pending):
+                if _plain(x).strip():
+                    if lines == 2 or not _short(x, 20):
+                        break
+                    lines += 1
+                take.insert(0, x)
+            block = take + [p]
+            title, company = _role_label([b for b in block if _plain(b).strip()], m.group(0))
+            roles.append(RoleSlot("".join(block), title, company, m.group(0).strip(), None, []))
+            pending, open_header = [], True
+            continue
+        if open_header and text and _short(p, 8) and "<w:i/>" not in p:
+            roles[-1].header_xml += p           # "Employer, City" under a dated title line
+            if not roles[-1].company:
+                roles[-1].company = text
+            continue
+        open_header = False
+        pending.append(p)
+    if not roles:
+        raise EditError(f"{name}: no roles with dates found under the experience heading; "
+                        "each role needs its dates as a range, like Jan 2020 – Present or 2018 – 2021")
+    return roles, bullet_xml, scope_xml, marker
+
+
 def parse_template(path: Path) -> Template:
     xml = DocxPackage.load(path).xml
     b0, b1 = xml.index("<w:body>") + len("<w:body>"), xml.index("</w:body>")
     body = xml[b0:b1]
-    sect_at = body.rfind("<w:sectPr")
-    sect_pr = body[sect_at:] if sect_at >= 0 else ""
-    paras = _P.findall(body[:sect_at] if sect_at >= 0 else body)
+    blocks = _top_blocks(body)
+    if not blocks:
+        raise EditError(f"{path.name}: the document is empty")
+    sect_pr = body[blocks[-1][1]:]
+    sect_at = sect_pr.find("<w:sectPr")
+    sect_pr = sect_pr[sect_at:] if sect_at >= 0 else ""
 
-    def is_sec(p):
-        return _plain(p).strip() in SECTION_TITLES
+    def xml_of(b):
+        return body[b[0]:b[1]]
 
-    first_sec = next(i for i, p in enumerate(paras) if is_sec(p))
-    header = paras[:first_sec]
-    if len(header) < 2:
-        raise EditError(f"{path.name}: expected a name and headline above the first section")
+    known = [(i, _heading_kind(xml_of(b))) for i, b in enumerate(blocks) if b[2] == "p"]
+    known = [(i, k) for i, k in known if k]
+    if not any(k == "experience" for _, k in known):
+        tables = [b for b in blocks if b[2] == "tbl"]
+        if tables and re.search("|".join(n for n in HEADINGS["experience"]), body, re.I):
+            raise EditError(f"{path.name}: the experience section is inside a table; "
+                            "CVs laid out in tables or columns can't be used yet")
+        raise EditError(f"{path.name}: no experience heading (such as Experience, Work experience "
+                        "or Professional experience) on a line of its own")
+    # One section per kind: the first heading of each kind counts.
+    seen, heads = set(), []
+    for i, k in known:
+        if k not in seen:
+            seen.add(k)
+            heads.append((i, k))
+    first = heads[0][0]
+    signatures = {_signature(xml_of(blocks[i])) for i, _ in heads}
 
-    sections: dict[str, list[str]] = {}
-    current = None
-    sec_xml = None
-    for p in paras[first_sec:]:
-        if is_sec(p):
-            current = _plain(p).strip()
-            sec_xml = sec_xml or p
-            sections[current] = []
-        elif current:
-            sections[current].append(p)
-    for need in SECTION_TITLES:
-        if need not in sections:
-            raise EditError(f"{path.name}: no {need} section")
+    def other_heading(i):
+        b = blocks[i]
+        if b[2] != "p":
+            return False
+        p = xml_of(b)
+        text = _plain(p).strip()
+        return (text and len(text.split()) <= 6 and len(text) <= 40 and ":" not in text
+                and not DATE_RANGE.search(text) and _signature(p) in signatures)
 
-    summary_paras = sections["PROFESSIONAL SUMMARY"]
-    skills_paras = sections["CORE SKILLS"]
-    skill_xml, languages_xml, live_xml, skills = None, None, None, []
-    for p in skills_paras:
+    starts = sorted([(i, k) for i, k in heads] +
+                    [(i, "fixed") for i in range(first + 1, len(blocks))
+                     if other_heading(i) and i not in {j for j, _ in heads}
+                     and not (_heading_kind(xml_of(blocks[i])))])
+    header_raw = body[:blocks[first][0]]
+    header = [xml_of(b) for b in blocks[:first] if b[2] == "p"]
+
+    plan, sections = [], {}
+    for n, (i, kind) in enumerate(starts):
+        end = starts[n + 1][0] if n + 1 < len(starts) else len(blocks)
+        inner = blocks[i + 1:end]
+        raw = body[blocks[i][1]:(blocks[end][0] if end < len(blocks) else blocks[-1][1])]
+        if kind in ("summary", "skills", "experience") and any(b[2] == "tbl" for b in inner):
+            if kind == "experience":
+                raise EditError(f"{path.name}: the roles are laid out in a table; "
+                                "CVs laid out in tables or columns can't be used yet")
+            kind = "fixed"   # a summary or skills table is kept as it is
+        if kind == "education":
+            sections["education"] = [xml_of(b) for b in inner if b[2] == "p"]
+            kind = "fixed"
+        if kind != "fixed":
+            sections[kind] = [xml_of(b) for b in inner]
+        plan.append((kind, xml_of(blocks[i]), raw))
+
+    sec_xml = xml_of(blocks[heads[0][0]])
+
+    summary_paras = [p for p in sections.get("summary", []) if _plain(p).strip()]
+    profile = summary_paras[0] if summary_paras else _base_paragraph("profile")
+
+    skill_xml, languages_xml, live_xml, skills, plain_xml = None, None, None, [], None
+    for p in sections.get("skills", []):
         t = _texts(p)
+        text = _plain(p).strip()
         label = t[0].rstrip() if t else ""
         if "hyperlink" in p:
             live_xml = p
-        elif label.lower().startswith("languages"):
+        elif label.lower().startswith(("languages", "idiomas")):
             languages_xml = p
         elif len(t) == 2 and label.endswith(":"):
             skill_xml = skill_xml or p
             skills.append((label.rstrip(":").strip(), t[1]))
+        elif ":" in text[:40] and len(text.split(":", 1)[0].split()) <= 5 and text.split(":", 1)[1].strip():
+            lab, rest = text.split(":", 1)
+            skill_xml = skill_xml or p
+            skills.append((lab.strip(), rest.strip()))
+        elif text and plain_xml is None:
+            plain_xml = p
     if skill_xml is None:
-        skill_xml = _base_paragraph("skill")
+        skill_xml = plain_xml or _base_paragraph("skill")
 
-    roles: list[RoleSlot] = []
-    bullet_xml = scope_xml = None
-    for p in sections["PROFESSIONAL EXPERIENCE"]:
-        t = _texts(p)
-        if "<w:tab/>" in p and len(t) >= 3:
-            company = t[1].strip().lstrip("·").strip()
-            roles.append(RoleSlot(p, t[0].strip(), company, t[-1].strip(), None, []))
-        elif t and t[0].startswith("•"):
-            bullet_xml = bullet_xml or p
-            if roles:
-                roles[-1].bullets.append("".join(t[1:]).strip())
-        elif "<w:i/>" in p and roles:
-            scope_xml = scope_xml or p
-            roles[-1].scope = _plain(p).strip()
-    if not roles or bullet_xml is None:
-        raise EditError(f"{path.name}: no roles or bullets found")
+    roles, bullet_xml, scope_xml, marker = _parse_roles(sections["experience"], path.name)
+    if bullet_xml is None:
+        bullet_xml, marker = _base_paragraph("bullet"), "•  "
     if scope_xml is None:
         scope_xml = _base_paragraph("scope")
 
-    headline_index = 1
+    headline_index = None
+    named = False
+    for n, p in enumerate(header):
+        text = _plain(p).strip()
+        if not text:
+            continue
+        if not named:
+            named = True
+            continue
+        letters = [ch for ch in text if ch.isalpha()]
+        if (letters and sum(ch.isupper() for ch in letters) / len(letters) > 0.8
+                and "@" not in text and not re.search(r"\d{3}", text)):
+            headline_index = n
+        break
+
     return Template(
         doc_head=xml[:b0], doc_tail=xml[b1:], sect_pr=sect_pr, header=header,
-        headline_index=headline_index, sec=sec_xml, profile=summary_paras[0],
+        headline_index=headline_index, sec=sec_xml, profile=profile,
         skill=skill_xml, bullet=bullet_xml, scope=scope_xml,
         summary=[_plain(p) for p in summary_paras], skills=skills,
         languages_xml=languages_xml, live_projects_xml=live_xml, roles=roles,
-        education_xml=sections["EDUCATION"])
+        education_xml=sections.get("education", []), header_raw=header_raw, plan=plan,
+        bullet_marker=marker)
 
 
 @dataclass
@@ -232,24 +456,30 @@ def master_content(t: Template) -> CVContent:
 def render_xml(t: Template, c: CVContent) -> str:
     if len(c.roles) != len(t.roles):
         raise EditError(f"content has {len(c.roles)} roles, the template {len(t.roles)}")
-    out = list(t.header)
-    out[t.headline_index] = _clone(t.header[t.headline_index], c.headline)
-    out.append(_clone(t.sec, "PROFESSIONAL SUMMARY"))
-    out += [_clone(t.profile, s) for s in c.summary if s.strip()]
-    out.append(_clone(t.sec, "CORE SKILLS"))
-    out += [_clone(t.skill, f"{label}:  ", text) for label, text in c.skills]
-    if c.live_projects and t.live_projects_xml:
-        out.append(t.live_projects_xml)
-    if t.languages_xml:
-        out.append(t.languages_xml)
-    out.append(_clone(t.sec, "PROFESSIONAL EXPERIENCE"))
-    for slot, rc in zip(t.roles, c.roles):
-        out.append(slot.header_xml)
-        if rc.scope and t.scope:
-            out.append(_clone(t.scope, rc.scope))
-        out += [_clone(t.bullet, "•  ", b.text) for b in rc.bullets]
-    out.append(_clone(t.sec, "EDUCATION"))
-    out += t.education_xml
+    head = t.header_raw
+    if t.headline_index is not None and c.headline.strip():
+        old = t.header[t.headline_index]
+        head = head.replace(old, _fill(old, c.headline), 1)
+    out = [head]
+    for kind, heading, raw in t.plan:
+        out.append(heading)
+        if kind == "fixed":
+            out.append(raw)
+        elif kind == "summary":
+            out += [_fill(t.profile, s) for s in c.summary if s.strip()]
+        elif kind == "skills":
+            out += [_fill(t.skill, f"{label}:  ", text) for label, text in c.skills]
+            if c.live_projects and t.live_projects_xml:
+                out.append(t.live_projects_xml)
+            if t.languages_xml:
+                out.append(t.languages_xml)
+        elif kind == "experience":
+            for slot, rc in zip(t.roles, c.roles):
+                out.append(slot.header_xml)
+                if rc.scope and t.scope:
+                    out.append(_fill(t.scope, rc.scope))
+                out += [_fill(t.bullet, t.bullet_marker, b.text) if t.bullet_marker
+                        else _fill(t.bullet, b.text) for b in rc.bullets]
     return t.doc_head + "".join(out) + t.sect_pr + t.doc_tail
 
 

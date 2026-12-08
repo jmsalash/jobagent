@@ -216,11 +216,12 @@ function CvDesign() {
               <details>
                 <summary className="small">What your own file needs</summary>
                 <p className="small muted">
-                  A Word (.docx) file with your name and headline at the top; the headings PROFESSIONAL SUMMARY, CORE SKILLS,
-                  PROFESSIONAL EXPERIENCE and EDUCATION, each on its own line; each role on one line as title, employer, a tab,
-                  then the dates; and bullets that start with •. Role headers, dates and education are copied as they are into
-                  every CV; the summary, skills and bullets are written for each job. A file that doesn't fit is refused and
-                  nothing changes.
+                  A single-column Word (.docx) file with a heading for your experience (such as Experience or Work
+                  experience) and each role's dates written as a range, like Jan 2020 – Present or 2018 – 2021. Summary,
+                  skills and education headings are used when it has them; other sections, such as certifications, are
+                  kept as they are. Your header, role headers and education are copied as they are into every CV; the
+                  summary, skills and bullets are written for each job. A file that doesn't fit is refused and nothing
+                  changes.
                 </p>
               </details>
               <div className="row">

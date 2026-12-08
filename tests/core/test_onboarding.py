@@ -193,10 +193,10 @@ def test_their_own_template_is_checked_installed_and_survives_a_new_record(clien
 def test_a_file_without_the_layout_is_refused_and_nothing_changes(client, tmp_path):
     before = _template_bytes(tmp_path)
     masters.template_path().write_bytes(before)
-    bad = _template_bytes(tmp_path, swap=("CORE SKILLS", "WHAT I KNOW"))
+    bad = _template_bytes(tmp_path, swap=("PROFESSIONAL EXPERIENCE", "WHAT I DID"))
     r = client.post("/api/cv-template", json={"filename": "cv.docx", "content_base64": _b64(bad)})
     assert r.status_code == 400
-    assert "CORE SKILLS heading" in r.json()["detail"] and "PROFESSIONAL EXPERIENCE" in r.json()["detail"]
+    assert "experience heading" in r.json()["detail"]
     assert masters.template_path().read_bytes() == before
     assert client.get("/api/cv-template").json()["own"] is False
 

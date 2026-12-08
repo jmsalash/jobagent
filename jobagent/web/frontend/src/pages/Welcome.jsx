@@ -166,9 +166,9 @@ function Upload({ hasRecord, onStarted }) {
           </Check>
           {useDesign && (
             <p className="small muted" style={{ paddingLeft: 'var(--s5)' }}>
-              The file needs the headings PROFESSIONAL SUMMARY, CORE SKILLS, PROFESSIONAL EXPERIENCE and EDUCATION,
-              each on its own line; each role on one line as title, employer, a tab, then the dates; and bullets
-              that start with •. If it doesn't, you'll be told what to change.
+              It needs a heading for your experience (such as Experience) and each role's dates as a range, like
+              Jan 2020 – Present. Layouts built from tables or columns can't be used yet. If it doesn't fit, you'll
+              be told what to change.
             </p>
           )}
         </div>

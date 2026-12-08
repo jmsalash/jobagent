@@ -4,9 +4,10 @@ Onboarding builds a template from the career record on jobagent's neutral base d
 (jobagent/cv/template.py). Someone who already has a CV they like can use that file
 instead: its fonts, colours, header and layout are then kept in every generated CV.
 
-The file has to be laid out the way the generator reads a template (see
-`jobagent.cv.compose.parse_template`), so it is checked before it replaces anything, and
-a file that does not pass is refused with what to change. The template it replaces is
+The file is read the way the generator reads any template (see
+`jobagent.cv.compose.parse_template`): an experience heading and dated roles are all it
+needs. It is checked before it replaces anything, and a file that does not pass is
+refused with what to change. The template it replaces is
 kept beside it as previous-template.docx.
 
 A marker file records that the current template is the user's own, so saving a new
@@ -16,21 +17,23 @@ import io
 import shutil
 import tempfile
 import zipfile
+from xml.dom import minidom
+from xml.parsers.expat import ExpatError
 from dataclasses import dataclass
 from pathlib import Path
 
 from jobagent.cv import masters
-from jobagent.cv.compose import SECTION_TITLES, parse_template
+from jobagent.cv.compose import master_content, parse_template, render_xml
 from jobagent.cv.docx_edit import EditError
 
 MAX_BYTES = 10 * 1024 * 1024
 PREVIOUS = "previous-template.docx"
 OWN_MARKER = ".own-template"
 
-LAYOUT = ("It needs your name and headline at the top; the headings PROFESSIONAL SUMMARY, "
-          "CORE SKILLS, PROFESSIONAL EXPERIENCE and EDUCATION, each on a line of its own; "
-          "each role on one line as title, employer, a tab, then the dates; and bullets "
-          "that start with •.")
+LAYOUT = ("It needs a heading for your experience (such as Experience or Work experience) on "
+          "a line of its own, and each role's dates written as a range, like Jan 2020 – Present "
+          "or 2018 – 2021. Summary, skills and education headings are used when it has them. "
+          "Layouts built from tables or columns can't be used yet.")
 
 
 class TemplateError(ValueError):
@@ -44,17 +47,8 @@ class TemplateInfo:
 
 
 def _explain(err: Exception) -> str:
-    msg = str(err)
-    missing = next((s for s in SECTION_TITLES if f"no {s} section" in msg), None)
-    if missing:
-        found = f"the {missing} heading"
-    elif "headline" in msg:
-        found = "your name and headline above the first heading"
-    elif "roles or bullets" in msg:
-        found = "any roles with bullets under PROFESSIONAL EXPERIENCE"
-    else:
-        found = "the section headings it reads a CV by"
-    return f"This file can't be used as your CV template: jobagent couldn't find {found}. {LAYOUT}"
+    msg = str(err).split(": ", 1)[-1]
+    return f"This file can't be used as your CV template: {msg}. {LAYOUT}"
 
 
 def check(data: bytes, filename: str = "") -> TemplateInfo:
@@ -74,8 +68,13 @@ def check(data: bytes, filename: str = "") -> TemplateInfo:
         path.write_bytes(data)
         try:
             t = parse_template(path)
+            # Rebuilt from its own words, it must still be a valid document.
+            minidom.parseString(render_xml(t, master_content(t)).encode("utf8"))
         except (EditError, StopIteration, ValueError) as e:
             raise TemplateError(_explain(e)) from e
+        except ExpatError as e:
+            raise TemplateError("This file's layout couldn't be rebuilt safely (it may use "
+                                f"content controls or text boxes around its sections). {LAYOUT}") from e
     return TemplateInfo(roles=len(t.roles), headline=t.headline.strip())
 
 
