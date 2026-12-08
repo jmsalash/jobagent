@@ -35,7 +35,10 @@ a minute.
 
 The first time, you are asked for your current CV (PDF, Word or text) and anything it
 leaves out. Add as much as you can: projects, numbers, tools, results. Jobagent turns it
-into your career record, which you review and save. Then either:
+into your career record, which you review and save. If your CV is a Word file you can
+also tick **Use this file's design for my CVs** to keep its fonts, colours and header;
+otherwise CVs use a plain standard design. Either can be changed later under
+**Settings → CV design**. Then either:
 
 - set up a **search** to have job ads found and scored for you, or
 - start a **New application** by pasting a single job ad or link.
@@ -111,7 +114,7 @@ Everything personal lives in `data/` (git-ignored):
 | --- | --- |
 | `data/career.md` | Your career record. Every CV, letter and score is written from it. |
 | `data/writing-rules.md` | Your rules for generated text, added to every prompt that writes. Phrases listed under `## Never write` are refused wherever they appear. |
-| `data/cv/cv-template.docx` | Your CV template: its layout, header, job titles, dates and education are kept as they are in every generated CV. Edit it in Word to change the design. Optional `cv-template-UK.docx` / `cv-template-EU.docx` variants are used for UK or EU jobs. |
+| `data/cv/cv-template.docx` | Your CV template: its layout, header, job titles, dates and education are kept as they are in every generated CV. Built in the standard design from your career record, or your own Word file (Settings → CV design). Your own file needs the headings PROFESSIONAL SUMMARY, CORE SKILLS, PROFESSIONAL EXPERIENCE and EDUCATION, each role on one line as title, employer, a tab and the dates, and bullets starting with •; a file that doesn't fit is refused. The template it replaced is kept as `previous-template.docx`. Optional `cv-template-UK.docx` / `cv-template-EU.docx` variants are used for UK or EU jobs. |
 | `data/phrase-bank.json` | Approved wording written once from your career record, which Quick and Balanced CVs are assembled from. Rebuilt from My career when your record changes. |
 | `data/jobagent.db` | Searches, jobs and applications. |
 | `data/output/` | Generated CVs and letters. |

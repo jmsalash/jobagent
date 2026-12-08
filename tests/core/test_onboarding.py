@@ -157,3 +157,63 @@ def test_a_record_without_roles_is_not_accepted(client):
 def test_an_empty_upload_is_refused_with_directions(client):
     r = client.post("/api/onboarding/cv", json={"filename": "", "content_base64": "", "notes": ""})
     assert r.status_code == 400 and "notes box" in r.json()["detail"]
+
+
+# Their own Word file as the CV template.
+
+def _template_bytes(tmp_path, swap=None):
+    path = build_template(parse_record(RECORD), tmp_path / "mine.docx")
+    if swap:
+        pkg = DocxPackage.load(path)
+        pkg.xml = pkg.xml.replace(*swap)
+        pkg.save(path)
+    return path.read_bytes()
+
+
+def _b64(data):
+    return base64.b64encode(data).decode()
+
+
+def test_their_own_template_is_checked_installed_and_survives_a_new_record(client, tmp_path):
+    mine = _template_bytes(tmp_path, swap=("Acme Analytics", "Mine Corp"))
+    r = client.post("/api/cv-template", json={"filename": "My CV.docx", "content_base64": _b64(mine)})
+    assert r.status_code == 200
+    st = r.json()
+    assert st["own"] and st["readable"] and st["roles"] == 2 and st["from_file"] == "My CV.docx"
+    assert masters.template_path().read_bytes() == mine
+
+    client.post("/api/onboarding/cv", json={"filename": "cv.txt", "content_base64": _b64(CV_TEXT.encode())})
+    assert client.post("/api/onboarding/accept", json={"text": _wait_ready(client)["draft"]}).status_code == 204
+    assert masters.template_path().read_bytes() == mine
+
+    r = client.get("/api/cv-template/file")
+    assert r.status_code == 200 and r.content == mine
+
+
+def test_a_file_without_the_layout_is_refused_and_nothing_changes(client, tmp_path):
+    before = _template_bytes(tmp_path)
+    masters.template_path().write_bytes(before)
+    bad = _template_bytes(tmp_path, swap=("CORE SKILLS", "WHAT I KNOW"))
+    r = client.post("/api/cv-template", json={"filename": "cv.docx", "content_base64": _b64(bad)})
+    assert r.status_code == 400
+    assert "CORE SKILLS heading" in r.json()["detail"] and "PROFESSIONAL EXPERIENCE" in r.json()["detail"]
+    assert masters.template_path().read_bytes() == before
+    assert client.get("/api/cv-template").json()["own"] is False
+
+
+def test_only_word_files_are_taken(client):
+    r = client.post("/api/cv-template", json={"filename": "cv.pdf", "content_base64": _b64(b"%PDF-1.4 ...")})
+    assert r.status_code == 400 and ".docx" in r.json()["detail"]
+    r = client.post("/api/cv-template", json={"filename": "cv.docx", "content_base64": _b64(b"not a zip")})
+    assert r.status_code == 400 and "Word" in r.json()["detail"]
+
+
+def test_going_back_to_the_standard_design_keeps_their_file_as_previous(client, tmp_path):
+    assert client.post("/api/cv-template/standard").status_code == 400  # no record yet
+    mine = _template_bytes(tmp_path, swap=("Acme Analytics", "Mine Corp"))
+    client.post("/api/cv-template", json={"filename": "mine.docx", "content_base64": _b64(mine)})
+    career.save_career(RECORD)
+    r = client.post("/api/cv-template/standard")
+    assert r.status_code == 200 and r.json()["own"] is False and r.json()["previous"]
+    assert (masters.MASTERS_DIR / "previous-template.docx").read_bytes() == mine
+    assert b"Mine Corp" not in masters.template_path().read_bytes()

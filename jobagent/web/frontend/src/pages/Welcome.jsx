@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, post } from '../api.js'
 import { refreshSetup, useSetup } from '../setup.js'
 import Markdown from '../Markdown.jsx'
-import { ErrorNote, Field, Note, Panel } from '../ui.jsx'
+import { Check, ErrorNote, Field, Note, Panel } from '../ui.jsx'
 import './Welcome.css'
 
 const ACCEPT = '.pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain'
@@ -84,7 +84,9 @@ function Upload({ hasRecord, onStarted }) {
   const [drag, setDrag] = useState(false)
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  const [useDesign, setUseDesign] = useState(false)
   const input = useRef(null)
+  const isWord = !!file && /\.docx$/i.test(file.name)
 
   function choose(f) {
     setError('')
@@ -102,6 +104,13 @@ function Upload({ hasRecord, onStarted }) {
     setSending(true); setError('')
     try {
       const content_base64 = await readAsBase64(file)
+      if (isWord && useDesign) {
+        try { await post('/api/cv-template', { filename: file.name, content_base64 }) }
+        catch (err) {
+          setError(`${err.message.replace(/^HTTP \d+: /, '')} Or untick "Use this file's design" to use the standard design; you can change it later in Settings.`)
+          return
+        }
+      }
       await post('/api/onboarding/cv', { filename: file.name, content_base64, notes: notes.trim() })
       onStarted()
     } catch (err) {
@@ -148,6 +157,22 @@ function Upload({ hasRecord, onStarted }) {
           </div>
         )}
       </div>
+
+      {isWord && (
+        <div className="stack">
+          <Check checked={useDesign} onChange={(e) => setUseDesign(e.target.checked)}>
+            <span><strong>Use this file's design for my CVs.</strong> Your fonts, colours and header are kept in
+              every CV jobagent writes. Off: they use jobagent's standard design.</span>
+          </Check>
+          {useDesign && (
+            <p className="small muted" style={{ paddingLeft: 'var(--s5)' }}>
+              The file needs the headings PROFESSIONAL SUMMARY, CORE SKILLS, PROFESSIONAL EXPERIENCE and EDUCATION,
+              each on its own line; each role on one line as title, employer, a tab, then the dates; and bullets
+              that start with •. If it doesn't, you'll be told what to change.
+            </p>
+          )}
+        </div>
+      )}
 
       <Field label="Anything your CV leaves out"
              hint="Write as much as you like. Projects, numbers, tools, dates, side work, things you cut to fit two pages. It all goes into your record, and nothing is invented from it.">

@@ -40,6 +40,7 @@ from jobagent.cv import masters as cv_masters
 from jobagent.cv.docx_edit import DocxPackage, EditError
 from jobagent.cv.letter_pdf import letter_pdf
 from jobagent.cv.template import build_template
+from jobagent.cv import own_template
 
 STATIC_DIST = Path(__file__).parent / "static" / "dist"
 JSON_FIELDS = {"analysis_json": "analysis", "fit_json": "fit",
@@ -1311,10 +1312,13 @@ def create_app(db_path: Path, output_root: Path) -> FastAPI:
             save_career(text)
         except ValueError as e:
             raise HTTPException(400, str(e))
-        try:
-            build_template(rec, cv_masters.template_path())
-        except EditError as e:
-            raise HTTPException(400, sanitize(str(e)))
+        # Their own Word file, when they chose one, stays: only the standard design is
+        # rebuilt from the record.
+        if not own_template.is_own():
+            try:
+                build_template(rec, cv_masters.template_path())
+            except EditError as e:
+                raise HTTPException(400, sanitize(str(e)))
         ensure_rules_file()
         draft_file.unlink(missing_ok=True)
         onboarding_state.update(state="idle", error=None)
@@ -1323,6 +1327,47 @@ def create_app(db_path: Path, output_root: Path) -> FastAPI:
     async def onboarding_discard():
         draft_file.unlink(missing_ok=True)
         onboarding_state.update(state="idle", error=None)
+
+    # The CV template: their own Word file, or the standard design built from the record.
+    @app.get("/api/cv-template")
+    async def cv_template_status():
+        return own_template.status()
+
+    @app.post("/api/cv-template")
+    async def cv_template_upload(body: UploadRequest):
+        try:
+            data = base64.b64decode(body.content_base64 or "", validate=False)
+        except Exception:  # noqa: BLE001 - a malformed upload is the user's to fix
+            raise HTTPException(400, "the file could not be read; choose it again")
+        if not data:
+            raise HTTPException(400, "choose your CV's Word (.docx) file")
+        try:
+            own_template.install(data, body.filename)
+        except own_template.TemplateError as e:
+            raise HTTPException(400, str(e))
+        return own_template.status()
+
+    @app.post("/api/cv-template/standard")
+    async def cv_template_standard():
+        if not has_career():
+            raise HTTPException(400, "save your career record first; the standard design is built from it")
+        rec = onboarding.parse_record(load_career())
+        dest = cv_masters.template_path()
+        if dest.exists():
+            shutil.copy2(dest, dest.parent / own_template.PREVIOUS)
+        try:
+            build_template(rec, dest)
+        except EditError as e:
+            raise HTTPException(400, sanitize(str(e)))
+        own_template.mark_standard()
+        return own_template.status()
+
+    @app.get("/api/cv-template/file")
+    async def cv_template_file():
+        path = cv_masters.template_path()
+        if not path.exists():
+            raise HTTPException(404, "there is no CV template yet")
+        return FileResponse(path, filename=path.name)
 
     # The phrase bank: approved wording written once from the career record, which quick
     # and balanced CVs are assembled from. Built in the background (a few minutes).

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSort } from '../sort.jsx'
 import { get, post, put } from '../api.js'
 import LinkedInButton from '../LinkedInButton.jsx'
@@ -47,10 +47,12 @@ export default function Settings() {
   }
   return (
     <>
-      <PageHead title="Settings">What jobagent may do for you when it applies, and the answers it gives.</PageHead>
+      <PageHead title="Settings">How your CVs look, what jobagent may do for you when it applies, and the answers it gives.</PageHead>
       {!data.browser && (
         <Note tone="warn">Applying and LinkedIn need the browser add-on: run <code>pip install -e '.[browser]'</code> and restart.</Note>
       )}
+
+      <CvDesign />
 
       <Section title="Applying for you">
         <Panel>
@@ -157,5 +159,96 @@ export default function Settings() {
         </Section>
       )}
     </>
+  )
+}
+
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''))
+    r.onerror = () => reject(r.error || new Error('The file could not be read.'))
+    r.readAsDataURL(file)
+  })
+}
+
+// The CV template: their own Word file, or the standard design built from the career
+// record. Changes here apply at once; they are not part of the settings form.
+function CvDesign() {
+  const [st, setSt] = useState(null)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const input = useRef(null)
+
+  useEffect(() => { get('/api/cv-template').then(setSt).catch((e) => setError(e.message)) }, [])
+
+  async function upload(file) {
+    setError(''); setDone('')
+    if (!file) return
+    try {
+      const content_base64 = await readAsBase64(file)
+      setSt(await post('/api/cv-template', { filename: file.name, content_base64 }))
+      setDone(`Your CVs now use ${file.name}.`)
+    } catch (e) { setError(e.message.replace(/^HTTP \d+: /, '')) }
+    finally { if (input.current) input.current.value = '' }
+  }
+  async function standard() {
+    setError(''); setDone(''); setConfirm(false)
+    try { setSt(await post('/api/cv-template/standard')); setDone('Your CVs now use the standard design.') }
+    catch (e) { setError(e.message.replace(/^HTTP \d+: /, '')) }
+  }
+
+  return (
+    <Section title="CV design">
+      <Panel>
+        <div className="stack" style={{ maxWidth: 680 }}>
+          {!st ? (error ? null : <Loading />) : (
+            <>
+              <p>
+                {!st.exists ? 'No CV template yet: one is made when you save your career record.'
+                  : st.own ? <>Your CVs use your own Word file{st.from_file ? <> (<strong>{st.from_file}</strong>)</> : null}.</>
+                    : "Your CVs use jobagent's standard design, built from your career record."}
+                {st.exists && st.readable && ` It has ${st.roles} role${st.roles === 1 ? '' : 's'}.`}
+              </p>
+              {st.exists && !st.readable && (
+                <Note tone="warn">The current template can't be read as a CV template. Upload a new one or go back to the standard design.</Note>
+              )}
+              <details>
+                <summary className="small">What your own file needs</summary>
+                <p className="small muted">
+                  A Word (.docx) file with your name and headline at the top; the headings PROFESSIONAL SUMMARY, CORE SKILLS,
+                  PROFESSIONAL EXPERIENCE and EDUCATION, each on its own line; each role on one line as title, employer, a tab,
+                  then the dates; and bullets that start with •. Role headers, dates and education are copied as they are into
+                  every CV; the summary, skills and bullets are written for each job. A file that doesn't fit is refused and
+                  nothing changes.
+                </p>
+              </details>
+              <div className="row">
+                <input ref={input} type="file" className="visually-hidden" aria-label="Your CV template"
+                       accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                       onChange={(e) => upload(e.target.files?.[0])} />
+                <button onClick={() => input.current?.click()}>Use my own Word file</button>
+                {st.exists && <a className="button" href="/api/cv-template/file">Download the template</a>}
+                {st.own && (confirm ? (
+                  <>
+                    <span className="small">Replace your file with the standard design?</span>
+                    <button className="danger" onClick={standard}>Yes, use the standard design</button>
+                    <button onClick={() => setConfirm(false)}>Keep my file</button>
+                  </>
+                ) : <button onClick={() => setConfirm(true)}>Go back to the standard design</button>)}
+              </div>
+              {st.previous && <p className="small muted">The template it last replaced is kept as data/cv/previous-template.docx.</p>}
+              {st.regional.length > 0 && (
+                <p className="small muted">
+                  {st.regional.join(' and ')} {st.regional.length === 1 ? 'is' : 'are'} still used for jobs in that region; replace {st.regional.length === 1 ? 'it' : 'them'} in data/cv to change those.
+                </p>
+              )}
+            </>
+          )}
+          {done && <span className="small">{done}</span>}
+          <ErrorNote>{error}</ErrorNote>
+        </div>
+      </Panel>
+    </Section>
   )
 }
